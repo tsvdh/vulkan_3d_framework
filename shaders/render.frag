@@ -92,6 +92,10 @@ void main() {
      vec3 camera_dir = normalize(uniforms.camera_pos - f_position);
 
      float diffuse_power = max(dot(f_normal, light_dir), 0);
+     if (dot(f_normal, camera_dir) < 0) {
+          diffuse_power = 0;
+     }
+
      float specular_power = 0;
      if (diffuse_power > 0) {
           vec3 halfway = normalize(light_dir + camera_dir);

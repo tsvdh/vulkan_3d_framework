@@ -34,7 +34,7 @@ pub mod fs_mod_render {
         ty: "fragment",
         path: "shaders/render.frag",
         custom_derives: [Default, Copy, Clone, Deserialize],
-        define: [("edit_id", "817b76c2-7713-46xx-ab54-6c3b4cd664xx")]
+        define: [("edit_id", "6cb6434c-9292-4486-b73d-9axbx3x68xxx")]
     }
 
     impl ControlUi for PhongComponent {
