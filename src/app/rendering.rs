@@ -1,22 +1,24 @@
+use crate::app::Config;
 use crate::app::scene::SceneItems;
 use crate::app::shader_modules::fs_mod_render::RenderFragmentData;
 use crate::app::shader_modules::vs_mod_render::RenderVertexData;
 use crate::app::shader_modules::vs_mod_shadow::ShadowVertexData;
-use crate::app::shader_modules::{fs_mod_render, fs_mod_shadow, vs_mod_render, vs_mod_shadow};
+use crate::app::shader_modules::{InstanceData, fs_mod_render, fs_mod_shadow, vs_mod_render, vs_mod_shadow};
 use crate::app::timing::TimingItems;
 use crate::app::ui::GuiItems;
-use crate::app::util::{get_sample_count, CommonItems};
+use crate::app::util::{CommonItems, get_sample_count};
 use log::{info, warn};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use vulkano::buffer::Subbuffer;
+use vulkano::buffer::{Buffer, BufferCreateInfo, BufferUsage, Subbuffer};
 use vulkano::command_buffer::{AutoCommandBufferBuilder, CommandBufferUsage, PrimaryAutoCommandBuffer, RenderingAttachmentInfo, RenderingAttachmentResolveInfo, RenderingInfo};
 use vulkano::descriptor_set::{DescriptorSet, WriteDescriptorSet};
 use vulkano::format::Format;
 use vulkano::image::sampler::{Sampler, SamplerCreateInfo};
 use vulkano::image::view::ImageView;
 use vulkano::image::{Image, ImageCreateInfo, ImageType, ImageUsage, SampleCount};
-use vulkano::memory::allocator::AllocationCreateInfo;
+use vulkano::memory::allocator::{AllocationCreateInfo, MemoryTypeFilter};
+use vulkano::pipeline::graphics::GraphicsPipelineCreateInfo;
 use vulkano::pipeline::graphics::color_blend::{ColorBlendAttachmentState, ColorBlendState};
 use vulkano::pipeline::graphics::depth_stencil::{DepthState, DepthStencilState};
 use vulkano::pipeline::graphics::input_assembly::InputAssemblyState;
@@ -25,21 +27,18 @@ use vulkano::pipeline::graphics::rasterization::{CullMode, RasterizationState};
 use vulkano::pipeline::graphics::subpass::PipelineRenderingCreateInfo;
 use vulkano::pipeline::graphics::vertex_input::{Vertex, VertexDefinition};
 use vulkano::pipeline::graphics::viewport::{Viewport, ViewportState};
-use vulkano::pipeline::graphics::GraphicsPipelineCreateInfo;
 use vulkano::pipeline::layout::PipelineDescriptorSetLayoutCreateInfo;
 use vulkano::pipeline::{DynamicState, GraphicsPipeline, Pipeline, PipelineBindPoint, PipelineLayout, PipelineShaderStageCreateInfo};
 use vulkano::render_pass::{AttachmentLoadOp, AttachmentStoreOp, ResolveMode};
-use vulkano::swapchain::{acquire_next_image, PresentMode, Surface, Swapchain, SwapchainAcquireFuture, SwapchainCreateInfo, SwapchainPresentInfo};
+use vulkano::swapchain::{PresentMode, Surface, Swapchain, SwapchainAcquireFuture, SwapchainCreateInfo, SwapchainPresentInfo, acquire_next_image};
 use vulkano::sync::GpuFuture;
 use vulkano::{Validated, VulkanError};
 use winit::dpi::PhysicalSize;
 use winit::window::Window;
-use crate::app::Config;
 
 const SHADOW_MAP_EXTENT: [u32; 2] = [2048, 2048];
 
-type UniformBufferHolder = BTreeMap<u32,
-    (Subbuffer<ShadowVertexData>, Subbuffer<RenderVertexData>, Subbuffer<RenderFragmentData>)>;
+type UniformBufferHolder = BTreeMap<u32, (Subbuffer<ShadowVertexData>, Subbuffer<RenderVertexData>, Subbuffer<RenderFragmentData>)>;
 
 pub struct RenderItems {
     // public
@@ -65,6 +64,8 @@ pub struct RenderItems {
     render_viewport: Viewport,
 
     uniform_buffer_holder: UniformBufferHolder,
+    instance_buffer_holder: BTreeMap<u32, Subbuffer<[InstanceData]>>,
+    default_instance_buffer: Subbuffer<[InstanceData]>,
 }
 
 impl RenderItems {
@@ -114,7 +115,8 @@ impl RenderItems {
             let vertex_shader = vertex_shader_module.entry_point("main").unwrap();
             let fragment_shader = fragment_shader_module.entry_point("main").unwrap();
 
-            let vertex_input_state = obj::Vertex::per_vertex().definition(&vertex_shader).unwrap();
+            let vertex_input_state = [obj::Vertex::per_vertex(), InstanceData::per_instance()]
+                .definition(&vertex_shader).unwrap();
 
             let stages = [
                 PipelineShaderStageCreateInfo::new(vertex_shader),
@@ -162,7 +164,8 @@ impl RenderItems {
             let vertex_shader = vertex_shader_module.entry_point("main").unwrap();
             let fragment_shader = fragment_shader_module.entry_point("main").unwrap();
 
-            let vertex_input_state = obj::Vertex::per_vertex().definition(&vertex_shader).unwrap();
+            let vertex_input_state = [obj::Vertex::per_vertex(), InstanceData::per_instance()]
+                .definition(&vertex_shader).unwrap();
 
             let stages = [
                 PipelineShaderStageCreateInfo::new(vertex_shader),
@@ -221,6 +224,7 @@ impl RenderItems {
 
         let mut uniform_buffer_holder = UniformBufferHolder::new();
         let buf_alloc = common_items.uniform_buffer_allocator.clone();
+        let mut instance_buffer_holder = BTreeMap::new();
 
         for (id, scene_object) in scene_items.scene_objects.get_iter()
         {
@@ -232,7 +236,38 @@ impl RenderItems {
                     buf_alloc.allocate_sized().unwrap())
                 );
             }
+
+            if let Some(script_id) = scene_object.instance_script_id
+            {
+                let instance_buffer = Buffer::new_slice(
+                    common_items.memory_allocator.clone(),
+                    BufferCreateInfo {
+                        usage: BufferUsage::VERTEX_BUFFER,
+                        ..Default::default()
+                    },
+                    AllocationCreateInfo {
+                        memory_type_filter: MemoryTypeFilter::PREFER_DEVICE | MemoryTypeFilter::HOST_SEQUENTIAL_WRITE,
+                        ..Default::default()
+                    },
+                    scene_items.instance_scripts.get(script_id).max_number_of_instances().into()
+                ).unwrap();
+
+                instance_buffer_holder.insert(*id, instance_buffer);
+            }
         }
+
+        let default_instance_buffer = Buffer::from_iter(
+            common_items.memory_allocator.clone(),
+            BufferCreateInfo {
+                usage: BufferUsage::VERTEX_BUFFER,
+                ..Default::default()
+            },
+            AllocationCreateInfo {
+                memory_type_filter: MemoryTypeFilter::PREFER_DEVICE | MemoryTypeFilter::HOST_SEQUENTIAL_WRITE,
+                ..Default::default()
+            },
+            vec![InstanceData::default()]
+        ).unwrap();
 
         let shadow_map_sampler = Sampler::new(
             common_items.device.clone(),
@@ -253,7 +288,9 @@ impl RenderItems {
             render_viewport,
             shadow_map_sampler,
             swapchain_image_views,
-            sample_count
+            sample_count,
+            instance_buffer_holder,
+            default_instance_buffer
         }
     }
 
@@ -333,15 +370,19 @@ impl RenderItems {
             command_buffer_builder.bind_descriptor_sets(PipelineBindPoint::Graphics,
                                                         pipeline.layout().clone(), 0, descriptor_set).unwrap();
 
-            // --- mesh buffers ---
+            // --- buffers ---
             let (vertex_buffer,
                 index_buffer) = scene_items.mesh_holder.get_by_id(scene_object.mesh_id.unwrap());
 
-            command_buffer_builder.bind_vertex_buffers(0, vertex_buffer.clone()).unwrap();
+            let instance_buffer = self.instance_buffer_holder.get(id).unwrap_or(&self.default_instance_buffer);
+
+            command_buffer_builder.bind_vertex_buffers(0, (vertex_buffer.clone(), instance_buffer.clone())).unwrap();
             command_buffer_builder.bind_index_buffer(index_buffer.clone()).unwrap();
 
             // --- draw ---
-            unsafe { command_buffer_builder.draw_indexed(index_buffer.len() as u32, 1, 0, 0, 0).unwrap(); }
+            let instance_count = scene_object.instances.as_ref().map_or(1, |instances| { instances.len() as u32});
+
+            unsafe { command_buffer_builder.draw_indexed(index_buffer.len() as u32, instance_count, 0, 0, 0).unwrap(); }
         }
 
         command_buffer_builder
@@ -357,6 +398,18 @@ impl RenderItems {
     ) {
         let image_index = acquire_future.image_index();
         let swapchain_image_view = self.swapchain_image_views[image_index as usize].clone();
+
+        for (id, scene_object) in scene_items.scene_objects.get_iter()
+        {
+            if let Some(instances) = scene_object.instances.as_ref() {
+                let instance_buffer = self.instance_buffer_holder.get(id).unwrap();
+                let mut buffer_write = instance_buffer.write().unwrap();
+
+                for i in 0..instances.len() {
+                    buffer_write[i] = instances[i].clone();
+                }
+            }
+        }
 
         let mut command_buffer_builder = AutoCommandBufferBuilder::primary(
             common_items.command_buffer_allocator.clone(),

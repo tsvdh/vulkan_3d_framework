@@ -1,9 +1,13 @@
+use glam::Mat4;
+use vulkano::buffer::BufferContents;
+use vulkano::pipeline::graphics::vertex_input::Vertex;
+
 pub mod vs_mod_shadow {
     vulkano_shaders::shader! {
         ty: "vertex",
         path: "shaders/shadow.vert",
         custom_derives: [Default, Copy, Clone],
-        define: [("edit_id", "x557a7c6-8d5x-4xx2-ab6x-9288c2463444")]
+        define: [("edit_id", "99679x3a-76x1-4x93-b6x3-2xcx67x7xaba")]
     }
 }
 
@@ -20,7 +24,7 @@ pub mod vs_mod_render {
         ty: "vertex",
         path: "shaders/render.vert",
         custom_derives: [Default, Copy, Clone],
-        define: [("edit_id", "xxd84x67-x5a9-4x4a-b57a-55cbb758936x")]
+        define: [("edit_id", "x89b5x5d-x217-4bx2-9283-7x69623x7ac")]
     }
 }
 
@@ -34,7 +38,7 @@ pub mod fs_mod_render {
         ty: "fragment",
         path: "shaders/render.frag",
         custom_derives: [Default, Copy, Clone, Deserialize],
-        define: [("edit_id", "6cb6434c-9292-4486-b73d-9axbx3x68xxx")]
+        define: [("edit_id", "x1ab817x-da1x-47x1-8xcx-4d31xbx1c898")]
     }
 
     impl ControlUi for PhongComponent {
@@ -63,5 +67,29 @@ pub mod fs_mod_render {
                 ui.add(DragValue::new(&mut self.shininess).speed(0.1).range(0..=1024));
             });
         }
+    }
+}
+
+#[derive(BufferContents, Vertex, Clone)]
+#[repr(C)]
+pub struct InstanceData {
+    #[format(R32G32B32A32_SFLOAT)]
+    pub instance_model: [[f32; 4]; 4],
+    #[format(R32G32B32A32_SFLOAT)]
+    pub instance_model_inv_trans: [[f32; 4]; 4],
+}
+
+impl InstanceData {
+    pub fn new(model: Mat4) -> InstanceData {
+        InstanceData {
+            instance_model: model.to_cols_array_2d(),
+            instance_model_inv_trans: model.inverse().transpose().to_cols_array_2d()
+        }
+    }
+}
+
+impl Default for InstanceData {
+    fn default() -> Self {
+        InstanceData::new(Mat4::IDENTITY)
     }
 }

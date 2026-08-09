@@ -8,7 +8,6 @@ use glam::{Quat, Vec3};
 use serde::Deserialize;
 use std::f32::consts::FRAC_PI_2;
 use std::fmt::{Display, Formatter};
-use std::fs::write;
 use winit::keyboard::KeyCode;
 
 #[derive(Deserialize, Default)]
@@ -36,7 +35,7 @@ impl CameraControl {
     pub fn new(args: serde_json::Value) -> Self {
         CameraControl {
             args: convert_args(args),
-            state: State { mode: Mode::AroundPoint },
+            state: State { mode: Mode::FirstPerson },
             center: Vec3::ZERO,
         }
     }

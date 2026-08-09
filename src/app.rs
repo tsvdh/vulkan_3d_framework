@@ -35,7 +35,6 @@ pub struct Config {
 pub struct App {
     config: Config,
     scene_items: SceneItems,
-
     common_items: CommonItems,
     render_items: InitOption<RenderItems>,
     logic_items: LogicItems,

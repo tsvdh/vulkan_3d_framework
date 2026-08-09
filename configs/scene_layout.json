@@ -83,7 +83,10 @@
         "translation": [-2, 0, 0]
       },
       "mesh_path": "bunny_face_normals.obj",
-      "material_path": "orange.json"
+      "material_path": "orange.json",
+      "instance_script": {
+        "name": "test"
+      }
     }
   ]
 }

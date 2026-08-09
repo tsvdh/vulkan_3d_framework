@@ -1,9 +1,10 @@
+use crate::app::shader_modules::InstanceData;
 use crate::app::shader_modules::fs_mod_render::{PhongMaterial, RenderFragmentData};
 use crate::app::shader_modules::vs_mod_render::RenderVertexData;
 use crate::app::shader_modules::vs_mod_shadow::ShadowVertexData;
 use crate::app::util::{CommonItems, MeshHolder, ObjectHolder, rad_from_deg};
 use crate::scripts::{InstanceScript, SceneObjectScript, get_instance_script, get_scene_object_script};
-use glam::{EulerRot, Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use serde::Deserialize;
 use std::env;
 use std::fs::File;
@@ -91,6 +92,7 @@ pub struct SceneObject {
     pub mesh_id: Option<u32>,
     pub material: Option<PhongMaterial>,
     pub uniforms: Option<(ShadowVertexData, RenderVertexData, RenderFragmentData)>,
+    pub instances: Option<Vec<InstanceData>>,
 
     pub scene_object_script_id: Option<u32>,
     pub instance_script_id: Option<u32>,

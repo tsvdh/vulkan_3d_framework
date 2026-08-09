@@ -1,15 +1,15 @@
 use crate::app::scene::{SceneObject, Transform};
+use glam::{Mat4, Vec3};
 use log::{debug, error, info, warn};
-use obj::{load_obj, Obj, Vertex};
-use std::collections::{btree_map, BTreeMap, HashMap};
+use obj::{Obj, load_obj};
+use std::collections::{BTreeMap, HashMap, btree_map};
 use std::f32::consts::PI;
 use std::fs::File;
 use std::io::BufReader;
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::sync::Arc;
-use glam::{Mat4, Quat, Vec3};
-use serde::Deserialize;
+use vulkano::VulkanLibrary;
 use vulkano::buffer::allocator::{SubbufferAllocator, SubbufferAllocatorCreateInfo};
 use vulkano::buffer::{Buffer, BufferCreateInfo, BufferUsage, Subbuffer};
 use vulkano::command_buffer::allocator::{StandardCommandBufferAllocator, StandardCommandBufferAllocatorCreateInfo};
@@ -20,7 +20,6 @@ use vulkano::image::SampleCount;
 use vulkano::instance::debug::{DebugUtilsMessageSeverity, DebugUtilsMessageType, DebugUtilsMessenger, DebugUtilsMessengerCallback, DebugUtilsMessengerCreateInfo};
 use vulkano::instance::{Instance, InstanceCreateInfo, InstanceExtensions};
 use vulkano::memory::allocator::{AllocationCreateInfo, MemoryTypeFilter, StandardMemoryAllocator};
-use vulkano::VulkanLibrary;
 use winit::event_loop::EventLoop;
 
 const DEFAULT_INSTANCE_EXTENSIONS: InstanceExtensions = InstanceExtensions {
@@ -298,7 +297,7 @@ impl<T> ObjectHolder<T> {
 }
 
 pub struct MeshHolder {
-    vertex_buffer_holder: ObjectHolder<Subbuffer<[Vertex]>>,
+    vertex_buffer_holder: ObjectHolder<Subbuffer<[obj::Vertex]>>,
     index_buffer_holder: ObjectHolder<Subbuffer<[u16]>>,
 
     name_to_id_map: HashMap<String, u32>
@@ -314,7 +313,7 @@ impl MeshHolder {
         }
     }
 
-    pub fn get_by_id(&self, id: u32) -> (&Subbuffer<[Vertex]>, &Subbuffer<[u16]>) {
+    pub fn get_by_id(&self, id: u32) -> (&Subbuffer<[obj::Vertex]>, &Subbuffer<[u16]>) {
         (self.vertex_buffer_holder.get(id), self.index_buffer_holder.get(id))
     }
 
@@ -327,7 +326,7 @@ impl MeshHolder {
     }
 
     pub fn add_mesh(&mut self, name: String,
-                    buffers: (Subbuffer<[Vertex]>, Subbuffer<[u16]>)) -> u32
+                    buffers: (Subbuffer<[obj::Vertex]>, Subbuffer<[u16]>)) -> u32
     {
         if self.has_name(&name) {
             panic!("Name already present")
@@ -347,11 +346,11 @@ impl MeshHolder {
     }
 }
 
-pub fn load_mesh(path: &PathBuf, common_items: &CommonItems) -> (Subbuffer<[Vertex]>, Subbuffer<[u16]>) {
+pub fn load_mesh(path: &PathBuf, common_items: &CommonItems) -> (Subbuffer<[obj::Vertex]>, Subbuffer<[u16]>) {
     info!("Reading object at {:?}", path);
 
     let buf_reader = BufReader::new(File::open(path).unwrap());
-    let obj: Obj<Vertex, u16> = load_obj(buf_reader).unwrap();
+    let obj: Obj<obj::Vertex, u16> = load_obj(buf_reader).unwrap();
 
     let vertex_buffer = Buffer::from_iter(
         common_items.memory_allocator.clone(),
