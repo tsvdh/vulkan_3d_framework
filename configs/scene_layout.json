@@ -9,7 +9,7 @@
         "active": true,
         "fov": 65
       },
-      "scene_object_script": {
+      "script": {
         "name": "camera_control"
       }
     },
@@ -47,7 +47,7 @@
           },
           "mesh_path": "bunny_face_normals.obj",
           "material_path": "default.json",
-          "scene_object_script": {
+          "script": {
             "name": "rotate",
             "args": {
               "speed": 45,
@@ -62,7 +62,7 @@
           },
           "mesh_path": "bunny_face_normals.obj",
           "material_path": "default.json",
-          "scene_object_script": {
+          "script": {
             "name": "rotate",
             "args": {
               "speed": -45,
@@ -84,8 +84,11 @@
       },
       "mesh_path": "bunny_face_normals.obj",
       "material_path": "orange.json",
-      "instance_script": {
-        "name": "test"
+      "script": {
+        "name": "test",
+        "args": {
+          "message": "Hello again!"
+        }
       }
     }
   ]

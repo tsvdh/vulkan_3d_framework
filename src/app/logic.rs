@@ -155,25 +155,21 @@ impl LogicItems {
         {
             let mut scene_object = app_api.scene_api.scene_objects.remove(scene_object_id);
 
-            if let Some(script_id) = scene_object.scene_object_script_id {
-                let mut script = app_api.scene_api.scene_object_scripts.remove(script_id);
+            if let Some(script_id) = scene_object.script_id {
+                let mut script = app_api.scene_api.scripts.remove(script_id);
 
                 let global_transform_data = GlobalTransformData::new(model_matrices.get(&scene_object_id).unwrap());
                 script.frame_update(&mut scene_object, &global_transform_data, app_api);
 
-                app_api.scene_api.scene_object_scripts.insert_at_id(script_id, script);
-            }
-            if let Some(script_id) = scene_object.instance_script_id {
-                let mut script = app_api.scene_api.instance_scripts.remove(script_id);
-
                 scene_object.instances = Some(script.get_instances());
+
                 let given_count = scene_object.instances.as_ref().unwrap().len() as u32;
                 let max_count = script.max_number_of_instances();
                 if given_count > max_count {
                     panic!("Maximum instances is {}, but got {}", max_count, given_count)
                 }
 
-                app_api.scene_api.instance_scripts.insert_at_id(script_id, script);
+                app_api.scene_api.scripts.insert_at_id(script_id, script);
             }
 
             app_api.scene_api.scene_objects.insert(scene_object);

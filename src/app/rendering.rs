@@ -237,7 +237,7 @@ impl RenderItems {
                 );
             }
 
-            if let Some(script_id) = scene_object.instance_script_id
+            if let Some(script_id) = scene_object.script_id
             {
                 let instance_buffer = Buffer::new_slice(
                     common_items.memory_allocator.clone(),
@@ -249,7 +249,7 @@ impl RenderItems {
                         memory_type_filter: MemoryTypeFilter::PREFER_DEVICE | MemoryTypeFilter::HOST_SEQUENTIAL_WRITE,
                         ..Default::default()
                     },
-                    scene_items.instance_scripts.get(script_id).max_number_of_instances().into()
+                    scene_items.scripts.get(script_id).max_number_of_instances().into()
                 ).unwrap();
 
                 instance_buffer_holder.insert(*id, instance_buffer);

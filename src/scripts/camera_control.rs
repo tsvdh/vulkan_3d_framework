@@ -2,7 +2,7 @@ use crate::app::AppApi;
 use crate::app::scene::{SceneApi, SceneObject};
 use crate::app::ui::ControlUi;
 use crate::app::util::GlobalTransformData;
-use crate::scripts::{SceneObjectScript, convert_args};
+use crate::scripts::{Script, convert_args};
 use egui::{ComboBox, Ui};
 use glam::{Quat, Vec3};
 use serde::Deserialize;
@@ -41,7 +41,7 @@ impl CameraControl {
     }
 }
 
-impl SceneObjectScript for CameraControl {
+impl Script for CameraControl {
 
     fn frame_update(&mut self, cur_object: &mut SceneObject, global_transform_data: &GlobalTransformData, app_api: &mut AppApi)
     {

@@ -3,7 +3,7 @@ use crate::app::shader_modules::fs_mod_render::{PhongMaterial, RenderFragmentDat
 use crate::app::shader_modules::vs_mod_render::RenderVertexData;
 use crate::app::shader_modules::vs_mod_shadow::ShadowVertexData;
 use crate::app::util::{CommonItems, MeshHolder, ObjectHolder, rad_from_deg};
-use crate::scripts::{InstanceScript, SceneObjectScript, get_instance_script, get_scene_object_script};
+use crate::scripts::{get_script, Script};
 use glam::{Mat4, Quat, Vec3};
 use serde::Deserialize;
 use std::env;
@@ -21,8 +21,7 @@ pub struct SceneItems {
     pub scene_objects: ObjectHolder<SceneObject>,
     pub scene_tree_root_id: u32,
     pub mesh_holder: MeshHolder,
-    pub scene_object_scripts: ObjectHolder<Box<dyn SceneObjectScript>>,
-    pub instance_scripts: ObjectHolder<Box<dyn InstanceScript>>,
+    pub scripts: ObjectHolder<Box<dyn Script>>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -69,9 +68,7 @@ pub struct SceneObjectConfig {
     #[serde(default)]
     pub material_path: Option<String>,
     #[serde(default)]
-    pub scene_object_script: Option<ScriptConfig>,
-    #[serde(default)]
-    pub instance_script: Option<ScriptConfig>,
+    pub script: Option<ScriptConfig>,
 
     #[serde(default)]
     pub camera: Option<Camera>,
@@ -94,8 +91,7 @@ pub struct SceneObject {
     pub uniforms: Option<(ShadowVertexData, RenderVertexData, RenderFragmentData)>,
     pub instances: Option<Vec<InstanceData>>,
 
-    pub scene_object_script_id: Option<u32>,
-    pub instance_script_id: Option<u32>,
+    pub script_id: Option<u32>,
 
     pub camera: Option<Camera>,
     pub light: Option<Light>,
@@ -113,8 +109,7 @@ pub struct ScriptConfig {
 pub struct SceneApi<'api> {
     pub scene_objects: &'api mut ObjectHolder<SceneObject>,
     pub mesh_holder: &'api MeshHolder,
-    pub scene_object_scripts: &'api mut ObjectHolder<Box<dyn SceneObjectScript>>,
-    pub instance_scripts: &'api mut ObjectHolder<Box<dyn InstanceScript>>,
+    pub scripts: &'api mut ObjectHolder<Box<dyn Script>>,
 }
 
 // ----- Functionality -----
@@ -128,12 +123,11 @@ impl SceneItems {
 
         let mut scene_objects = ObjectHolder::new();
         let mut mesh_holder = MeshHolder::new();
-        let mut scene_object_scripts = ObjectHolder::new();
-        let mut instance_scripts = ObjectHolder::new();
+        let mut scripts = ObjectHolder::new();
 
         let working_dir = env::current_dir().unwrap();
         Self::walk_through_scene_tree_config(common_items, &working_dir, &mut mesh_holder,
-                                             &mut scene_object_scripts, &mut instance_scripts,
+                                             &mut scripts,
                                              &mut scene_objects, &scene_layout_config.scene_objects, &mut scene_tree_root);
 
         let scene_tree_root_id = scene_objects.set_id_and_add(scene_tree_root);
@@ -142,16 +136,14 @@ impl SceneItems {
             scene_objects,
             scene_tree_root_id,
             mesh_holder,
-            scene_object_scripts,
-            instance_scripts
+            scripts
         }
     }
 
     fn walk_through_scene_tree_config(common_items: &CommonItems,
                                       working_dir: &PathBuf,
                                       mesh_holder: &mut MeshHolder,
-                                      scene_object_scripts: &mut ObjectHolder<Box<dyn SceneObjectScript>>,
-                                      instance_scripts: &mut ObjectHolder<Box<dyn InstanceScript>>,
+                                      scripts: &mut ObjectHolder<Box<dyn Script>>,
                                       scene_objects: &mut ObjectHolder<SceneObject>,
                                       scene_object_configs: &Vec<SceneObjectConfig>,
                                       parent_scene_object: &mut SceneObject,
@@ -159,9 +151,6 @@ impl SceneItems {
         for scene_object_config in scene_object_configs {
             if scene_object_config.mesh_path.is_some() && scene_object_config.material_path.is_none() {
                 panic!("Material is required if mesh is present")
-            }
-            if scene_object_config.scene_object_script.is_some() && scene_object_config.instance_script.is_some() {
-                panic!("Only one type of script allowed")
             }
 
             let mut scene_object = SceneObject {
@@ -189,20 +178,15 @@ impl SceneItems {
                     .expect("Incorrect material file");
             }
 
-            if let Some(script_config) = scene_object_config.scene_object_script.as_ref() {
-                let script = get_scene_object_script(script_config.name.as_str(), script_config.args.clone());
-                let script_id = scene_object_scripts.add(script);
-                scene_object.scene_object_script_id = Some(script_id);
-            }
-            if let Some(script_config) = scene_object_config.instance_script.as_ref() {
-                let script = get_instance_script(script_config.name.as_str(), script_config.args.clone());
-                let script_id = instance_scripts.add(script);
-                scene_object.instance_script_id = Some(script_id);
+            if let Some(script_config) = scene_object_config.script.as_ref() {
+                let script = get_script(script_config.name.as_str(), script_config.args.clone());
+                let script_id = scripts.add(script);
+                scene_object.script_id = Some(script_id);
             }
 
             if let Some(children) = scene_object_config.children.as_ref() {
                 Self::walk_through_scene_tree_config(common_items, working_dir, mesh_holder,
-                                                     scene_object_scripts, instance_scripts,
+                                                     scripts,
                                                      scene_objects, children, &mut scene_object);
             }
 
@@ -323,8 +307,7 @@ impl SceneApi<'_> {
         SceneApi {
             scene_objects: &mut scene_items.scene_objects,
             mesh_holder: &scene_items.mesh_holder,
-            scene_object_scripts: &mut scene_items.scene_object_scripts,
-            instance_scripts: &mut scene_items.instance_scripts,
+            scripts: &mut scene_items.scripts
         }
     }
 }

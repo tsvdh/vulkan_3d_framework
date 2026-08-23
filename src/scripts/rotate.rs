@@ -1,11 +1,11 @@
-use egui::Ui;
-use glam::Quat;
 use crate::app::AppApi;
-use crate::scripts::{convert_args, SceneObjectScript};
-use serde::Deserialize;
 use crate::app::scene::{SceneApi, SceneObject};
 use crate::app::ui::ControlUi;
-use crate::app::util::{rad_from_deg, GlobalTransformData};
+use crate::app::util::{GlobalTransformData, rad_from_deg};
+use crate::scripts::{Script, convert_args};
+use egui::Ui;
+use glam::Quat;
+use serde::Deserialize;
 
 #[derive(Deserialize)]
 enum Axis {
@@ -39,7 +39,7 @@ impl Rotate {
     }
 }
 
-impl SceneObjectScript for Rotate {
+impl Script for Rotate {
 
     fn frame_update(&mut self, cur_object: &mut SceneObject, global_transform_data: &GlobalTransformData, app_api: &mut AppApi) {
         let rad_diff = rad_from_deg(self.args.speed * app_api.timing_api.frame_duration);

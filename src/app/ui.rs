@@ -2,7 +2,7 @@ use std::ops::DerefMut;
 use crate::app::rendering::RenderItems;
 use crate::app::scene::{Camera, Light, SceneApi, SceneItems, SceneObject};
 use crate::app::util::{deg_from_rad, CommonItems, WithId, rad_from_deg};
-use crate::scripts::{InstanceScript, SceneObjectScript};
+use crate::scripts::{Script};
 use egui::{collapsing_header, Align, Atoms, Context, DragValue, Frame, Layout, MenuBar, Panel, RichText, TextStyle, Ui, UiBuilder};
 use egui_winit_vulkano::{Gui, GuiConfig};
 use glam::{EulerRot, Quat};
@@ -254,14 +254,9 @@ impl ControlUi for Camera {
         });
     }
 }
-impl ControlUi for Box<dyn SceneObjectScript> {
+impl ControlUi for Box<dyn Script> {
     fn control_ui(&mut self, ui: &mut Ui, scene_api: &mut SceneApi) {
         self.deref_mut().control_ui(ui, scene_api);
-    }
-}
-impl ControlUi for Box<dyn InstanceScript> {
-    fn control_ui(&mut self, ui: &mut Ui, scene_api: &mut SceneApi) {
-        self.deref_mut().control_ui(ui, scene_api)
     }
 }
 impl ControlUi for SceneObject {
@@ -316,19 +311,11 @@ impl ControlUi for SceneObject {
         attribute_control_ui("Material", self.material.as_mut(), ui, scene_api);
         attribute_control_ui("Camera", self.camera.as_mut(), ui, scene_api);
         attribute_control_ui("Light", self.light.as_mut(), ui, scene_api);
-
-        {
-            let mut script = self.scene_object_script_id.map(|script_id| { scene_api.scene_object_scripts.remove(script_id) });
-            attribute_control_ui("Scene Object Script", script.as_mut(), ui, scene_api);
-            if let Some(script_id) = self.scene_object_script_id {
-                scene_api.scene_object_scripts.insert_at_id(script_id, script.unwrap());
-            }
-        } {
-            let mut script = self.instance_script_id.map(|script_id| { scene_api.instance_scripts.remove(script_id) });
-            attribute_control_ui("Instance Script", script.as_mut(), ui, scene_api);
-            if let Some(script_id) = self.instance_script_id {
-                scene_api.instance_scripts.insert_at_id(script_id, script.unwrap());
-            }
+        
+        let mut script = self.script_id.map(|script_id| { scene_api.scripts.remove(script_id) });
+        attribute_control_ui("Scene Object Script", script.as_mut(), ui, scene_api);
+        if let Some(script_id) = self.script_id {
+            scene_api.scripts.insert_at_id(script_id, script.unwrap());
         }
     }
 }
