@@ -31,7 +31,7 @@ use vulkano::pipeline::layout::PipelineDescriptorSetLayoutCreateInfo;
 use vulkano::pipeline::{DynamicState, GraphicsPipeline, Pipeline, PipelineBindPoint, PipelineLayout, PipelineShaderStageCreateInfo};
 use vulkano::render_pass::{AttachmentLoadOp, AttachmentStoreOp, ResolveMode};
 use vulkano::swapchain::{PresentMode, Surface, Swapchain, SwapchainAcquireFuture, SwapchainCreateInfo, SwapchainPresentInfo, acquire_next_image};
-use vulkano::sync::GpuFuture;
+use vulkano::sync::{GpuFuture, future};
 use vulkano::{Validated, VulkanError};
 use winit::dpi::PhysicalSize;
 use winit::window::Window;
@@ -298,21 +298,13 @@ impl RenderItems {
         }
     }
 
-    pub fn frame_rendering_prep(&mut self,
-                                common_items: &CommonItems,
-                                timing_items: &mut TimingItems
+    pub fn frame_rendering_prep(&mut self, common_items: &CommonItems
     ) -> Option<SwapchainAcquireFuture>
     {
         let new_window_size = self.window.inner_size();
         if new_window_size.width == 0 {
             return None;
         }
-
-        let mut frame_render_end_mutex = timing_items.get_frame_render_end_mutex();
-        if frame_render_end_mutex.is_some() {
-            frame_render_end_mutex.as_mut().unwrap().cleanup_finished();
-        }
-        drop(frame_render_end_mutex);
 
         if self.recreate_swapchain {
             info!("Recreating swapchain");
@@ -528,13 +520,17 @@ impl RenderItems {
 
         match complete_future.map_err(Validated::unwrap) {
             Ok(future) => {
-                *timing_items.get_frame_render_end_mutex() = Some(future);
+                timing_items.async_on_main.send_gpu_start(future);
             }
             Err(error) => {
                 if error == VulkanError::OutOfDate {
                     self.recreate_swapchain = true;
                 }
-                *timing_items.get_frame_render_end_mutex() = None;
+                timing_items.async_on_main.send_gpu_start(
+                    future::now(common_items.device.clone())
+                        .boxed_send()
+                        .then_signal_fence()
+                );
 
                 warn!("Rendering failed: {error}");
             }

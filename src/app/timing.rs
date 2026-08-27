@@ -1,17 +1,19 @@
-use crate::app::logic::LogicItems;
-use crate::app::util::InitOption;
 use crate::app::Config;
+use crate::app::logic::LogicItems;
 use log::info;
+use rayon::{ThreadPool, ThreadPoolBuilder, current_num_threads};
+use std::any::Any;
 use std::collections::VecDeque;
 use std::fmt::{Display, Formatter};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
-use vulkano::sync::future::FenceSignalFuture;
 use vulkano::sync::GpuFuture;
+use vulkano::sync::future::FenceSignalFuture;
 
 type GpuFence = FenceSignalFuture<Box<dyn GpuFuture + Send>>;
+type Task = Box<dyn FnOnce() -> TaskResult + Send>;
+type TaskResult = Box<dyn Any + Send>;
 
 pub struct TimingItems {
     // public
@@ -19,26 +21,41 @@ pub struct TimingItems {
 
     // configuration
     pub show_frame_times: bool,
+    pub min_frame_duration: Duration,
+    pub async_on_main: AsyncOnMain,
 
     // access through methods
-    frame_render_end: Arc<Mutex<Option<GpuFence>>>,
-    async_logic_prod: InitOption<Sender<()>>,
-    render_gpu_start: Arc<Mutex<Instant>>,
-    async_cpu_start: Arc<Mutex<Instant>>,
 
     // private
     frame_start_moments: VecDeque<Instant>,
-    min_frame_duration: Duration,
-    main_thread_cons: InitOption<Receiver<(AsynchronousTask, Duration)>>,
 }
 
-pub struct TimingApi {
-    pub frame_duration: f32
+pub struct AsyncOnMain {
+    gpu_start_send: Sender<(GpuFence, Instant)>,
+    gpu_end_recv: Receiver<Duration>,
+    logic_start_send: Sender<(String, Task)>,
+    logic_end_recv: Receiver<(String, TaskResult)>,
+}
+
+struct AsyncOnHelper {
+    threadpool: ThreadPool,
+
+    gpu_start_recv: Receiver<(GpuFence, Instant)>,
+    gpu_end_send: Sender<Duration>,
+    logic_start_recv: Receiver<(String, Task)>,
+    logic_end_send: Sender<(String, TaskResult)>,
+
+    gpu_fence: Option<GpuFence>,
+    gpu_start: Option<Instant>,
+}
+
+pub struct TimingApi<'api> {
+    pub frame_duration: f32,
+    pub min_frame_duration: &'api mut Duration,
 }
 
 pub struct FrameComponentDurations {
     pub base_logic_duration: Option<Duration>,
-    pub async_logic_duration: Option<Duration>,
     pub ui_duration: Option<Duration>,
     pub render_cpu_duration: Option<Duration>,
     pub render_gpu_duration: Option<Duration>,
@@ -52,21 +69,7 @@ enum AsynchronousTask {
 
 impl TimingItems {
 
-    pub fn get_frame_render_end_mutex(&'_ self) -> MutexGuard<'_, Option<GpuFence>> {
-        self.frame_render_end.lock().unwrap()
-    }
 
-    pub fn get_async_logic_prod(&mut self) -> &mut Sender<()> {
-        self.async_logic_prod.get_mut()
-    }
-
-    pub fn get_render_gpu_start_mutex(&'_ self) -> MutexGuard<'_, Instant> {
-        self.render_gpu_start.lock().unwrap()
-    }
-
-    pub fn get_async_cpu_start_mutex(&'_ self) -> MutexGuard<'_, Instant> {
-        self.async_cpu_start.lock().unwrap()
-    }
 
     pub fn new(config: &Config) -> Self {
         let now = Instant::now();
@@ -76,26 +79,47 @@ impl TimingItems {
         frame_start_moments.push_back(now - min_frame_duration);
         frame_start_moments.push_back(now);
 
-        let mut timing_items = TimingItems {
+        let threadpool = ThreadPoolBuilder::new()
+            .num_threads(current_num_threads() - 2)
+            .build().unwrap();
+
+        let (gpu_start_send, gpu_start_recv) = channel::<(GpuFence, Instant)>();
+        let (gpu_end_send, gpu_end_recv) = channel::<Duration>();
+        let (logic_start_send, logic_start_recv) = channel::<(String, Task)>();
+        let (logic_end_send, logic_end_recv) = channel::<(String, TaskResult)>();
+
+        let async_on_main = AsyncOnMain {
+            gpu_start_send,
+            gpu_end_recv,
+            logic_start_send,
+            logic_end_recv
+        };
+
+        let mut async_helper = AsyncOnHelper {
+            threadpool,
+            gpu_start_recv,
+            gpu_end_send,
+            logic_start_recv,
+            logic_end_send,
+            gpu_fence: None,
+            gpu_start: None,
+        };
+
+        thread::Builder::new()
+            .name("async_helper".into())
+            .spawn(move || {
+                loop {
+                    async_helper.check();
+                    thread::sleep(Duration::from_micros(50));
+                }
+            }).unwrap();
+
+        TimingItems {
             frame_component_durations: FrameComponentDurations::empty(),
-            frame_render_end: Arc::new(Mutex::new(None)),
-            render_gpu_start: Arc::new(Mutex::new(now)),
-            async_cpu_start: Arc::new(Mutex::new(now)),
             frame_start_moments,
             min_frame_duration,
             show_frame_times: config.show_frame_times,
-            async_logic_prod: InitOption::none(),
-            main_thread_cons: InitOption::none(),
-        };
-
-        timing_items.start_async_processes();
-
-        timing_items
-    }
-    
-    pub fn get_api(&mut self) -> TimingApi {
-        TimingApi {
-            frame_duration: self.get_frame_duration()
+            async_on_main,
         }
     }
 
@@ -116,26 +140,16 @@ impl TimingItems {
         let now = Instant::now();
         let duration_since_last_start = now.duration_since(*frame_start_moments.back().unwrap());
 
-        for message in self.main_thread_cons.try_iter() {
-            match message {
-                (AsynchronousTask::CpuLogic, duration) => {
-                    frame_component_durations.async_logic_duration = Some(duration);
-                }
-                (AsynchronousTask::GpuRender, duration) => {
-                    frame_component_durations.render_gpu_duration = Some(duration);
-                }
-            }
+        if let Ok(duration) = self.async_on_main.try_recv_gpu_end() {
+            frame_component_durations.render_gpu_duration = Some(duration);
         }
 
         let frame_duration_passed = duration_since_last_start > self.min_frame_duration;
         let gpu_prep_duration = frame_component_durations.gpu_prep_duration;
-        let async_logic_duration = frame_component_durations.async_logic_duration;
         let render_gpu_duration = frame_component_durations.render_gpu_duration;
 
-        let new_frame_start =
-            frame_duration_passed
-            && (gpu_prep_duration.is_none()
-                || (async_logic_duration.is_some() && render_gpu_duration.is_some()));
+        let new_frame_start = frame_duration_passed
+            && (gpu_prep_duration.is_none() || render_gpu_duration.is_some());
 
         if new_frame_start {
             frame_start_moments.push_back(now);
@@ -150,51 +164,42 @@ impl TimingItems {
 
         new_frame_start
     }
+}
 
-    fn start_async_processes(&mut self) {
-        let (async_logic_prod, async_logic_cons) = channel::<()>();
-        let (done_checker_prod, done_checker_cons) = channel::<()>();
-        let (main_thread_prod, main_thread_cons) = channel::<(AsynchronousTask, Duration)>();
+impl AsyncOnMain {
 
-        thread::spawn(move || {
-            loop {
-                async_logic_cons.recv().unwrap();
+    pub fn send_gpu_start(&self, fence: GpuFence) {
+        self.gpu_start_send.send((fence, Instant::now())).unwrap();
+    }
 
-                // expensive logic placeholder
-                thread::sleep(Duration::from_millis(4));
+    pub fn try_recv_gpu_end(&self) -> Result<Duration, TryRecvError> {
+        self.gpu_end_recv.try_recv()
+    }
 
-                done_checker_prod.send(()).unwrap();
+
+}
+
+impl AsyncOnHelper {
+
+    fn check(&mut self) {
+        if let Ok((gpu_fence, gpu_start)) = self.gpu_start_recv.try_recv() {
+            self.gpu_fence = Some(gpu_fence);
+            self.gpu_start = Some(gpu_start);
+        }
+        if self.gpu_fence.is_some() {
+            let gpu_fence_ref = self.gpu_fence.as_mut().unwrap();
+
+            if gpu_fence_ref.is_signaled().unwrap() {
+                let duration = Instant::now().duration_since(self.gpu_start.unwrap());
+                gpu_fence_ref.cleanup_finished();
+
+                self.gpu_end_send.send(duration).unwrap();
+                self.gpu_fence = None;
+                self.gpu_start = None;
             }
-        });
-
-        {
-            let async_cpu_start = self.async_cpu_start.clone();
-            let render_gpu_start = self.render_gpu_start.clone();
-            let frame_render_end = self.frame_render_end.clone();
-
-            thread::spawn(move || {
-                loop {
-                    let message = done_checker_cons.try_recv();
-                    if message.is_ok() {
-                        let async_cpu_duration = Instant::now() - *async_cpu_start.lock().unwrap();
-                        main_thread_prod.send((AsynchronousTask::CpuLogic, async_cpu_duration)).unwrap();
-                    }
-
-                    let mut frame_render_end_mutex = frame_render_end.lock().unwrap();
-                    if frame_render_end_mutex.is_some() && frame_render_end_mutex.as_ref().unwrap().is_signaled().unwrap() {
-                        let gpu_render_duration = Instant::now() - *render_gpu_start.lock().unwrap();
-                        main_thread_prod.send((AsynchronousTask::GpuRender, gpu_render_duration)).unwrap();
-                        *frame_render_end_mutex = None;
-                    }
-                    drop(frame_render_end_mutex);
-
-                    thread::sleep(Duration::from_micros(50));
-                }
-            });
         }
 
-        self.async_logic_prod = InitOption::some(async_logic_prod);
-        self.main_thread_cons = InitOption::some(main_thread_cons);
+
     }
 }
 
@@ -203,7 +208,6 @@ impl FrameComponentDurations {
     pub fn empty() -> Self {
         FrameComponentDurations {
             base_logic_duration: None,
-            async_logic_duration: None,
             ui_duration: None,
             render_cpu_duration: None,
             render_gpu_duration: None,
@@ -221,22 +225,22 @@ impl FrameComponentDurations {
 
 impl Display for FrameComponentDurations {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "gpu prep: {}, render cpu: {}, render gpu: {}, ui: {}, base logic: {}, async logic: {}",
+        write!(f, "gpu prep: {}, render cpu: {}, render gpu: {}, ui: {}, base logic: {}",
                Self::display_duration(self.gpu_prep_duration),
                Self::display_duration(self.render_cpu_duration),
                Self::display_duration(self.render_gpu_duration),
                Self::display_duration(self.ui_duration),
                Self::display_duration(self.base_logic_duration),
-               Self::display_duration(self.async_logic_duration),
         )
     }
 }
 
-impl TimingApi {
+impl TimingApi<'_> {
     
-    pub fn new(timing_items: &mut TimingItems) -> TimingApi {
+    pub fn new(timing_items: &'_ mut TimingItems) -> TimingApi<'_> {
         TimingApi {
-            frame_duration: timing_items.get_frame_duration()
+            frame_duration: timing_items.get_frame_duration(),
+            min_frame_duration: &mut timing_items.min_frame_duration
         }
     }
 }

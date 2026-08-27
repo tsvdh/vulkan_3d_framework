@@ -45,7 +45,7 @@ pub struct App {
 pub struct AppApi<'api> {
     pub logic_api: LogicApi<'api>,
     pub scene_api: SceneApi<'api>,
-    pub timing_api: TimingApi,
+    pub timing_api: TimingApi<'api>,
 }
 
 impl App {
@@ -102,7 +102,7 @@ impl<'api> AppApi<'api> {
 
     pub fn new(logic_items: &'api mut LogicItems,
                scene_items: &'api mut SceneItems,
-               timing_items: &mut TimingItems
+               timing_items: &'api mut TimingItems
     ) -> AppApi<'api> {
         AppApi {
             logic_api: LogicApi::new(logic_items),
@@ -168,15 +168,13 @@ impl ApplicationHandler for App {
                 let gpu_prep_start = Instant::now();
                 let acquire_future = match self.render_items.frame_rendering_prep(
                     &self.common_items,
-                    &mut self.timing_items,
                 ) {
                     None => return,
                     Some(result) => result,
                 };
                 self.timing_items.frame_component_durations.gpu_prep_duration = Some(gpu_prep_start.elapsed());
 
-                self.timing_items.get_async_logic_prod().send(()).unwrap();
-                *self.timing_items.get_async_cpu_start_mutex() = Instant::now();
+
 
                 let render_cpu_start = Instant::now();
                 self.render_items.frame_render(
@@ -187,7 +185,6 @@ impl ApplicationHandler for App {
                     &self.scene_items,
                 );
                 self.timing_items.frame_component_durations.render_cpu_duration = Some(render_cpu_start.elapsed());
-                *self.timing_items.get_render_gpu_start_mutex() = Instant::now();
 
                 let ui_start = Instant::now();
                 self.gui_items.build_ui(&mut self.scene_items);

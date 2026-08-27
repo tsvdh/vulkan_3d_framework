@@ -2,7 +2,7 @@ use crate::app::scene::{SceneObject, Transform};
 use glam::{Mat4, Vec3};
 use log::{debug, error, info, warn};
 use obj::{Obj, load_obj};
-use std::collections::{BTreeMap, HashMap, btree_map};
+use std::collections::{BTreeMap, btree_map};
 use std::f32::consts::PI;
 use std::fs::File;
 use std::io::BufReader;
@@ -300,7 +300,7 @@ pub struct MeshHolder {
     vertex_buffer_holder: ObjectHolder<Subbuffer<[obj::Vertex]>>,
     index_buffer_holder: ObjectHolder<Subbuffer<[u16]>>,
 
-    name_to_id_map: HashMap<String, u32>
+    name_to_id_map: BTreeMap<String, u32>
 }
 
 impl MeshHolder {
@@ -309,7 +309,7 @@ impl MeshHolder {
         MeshHolder {
             vertex_buffer_holder: ObjectHolder::new(),
             index_buffer_holder: ObjectHolder::new(),
-            name_to_id_map: HashMap::new(),
+            name_to_id_map: BTreeMap::new(),
         }
     }
 
