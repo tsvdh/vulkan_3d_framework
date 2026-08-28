@@ -1,3 +1,5 @@
+use std::thread;
+use std::time::Duration;
 use egui::Ui;
 use glam::{Mat4, Vec3};
 use crate::app::AppApi;
@@ -6,6 +8,7 @@ use log::info;
 use serde::Deserialize;
 use crate::app::scene::{SceneApi, SceneObject};
 use crate::app::shader_modules::InstanceData;
+use crate::app::timing::TaskStatus;
 use crate::app::ui::ControlUi;
 use crate::app::util::GlobalTransformData;
 
@@ -16,25 +19,39 @@ struct Args {
 
 pub struct Test {
     args: Args,
-    said_hello: bool,
+}
+
+struct Result {
+    x: u32,
 }
 
 impl Test {
     pub fn new(args: serde_json::Value) -> Self {
-        Test {
+        let test = Test {
             args: convert_args(args),
-            said_hello: false,
-        }
+        };
+
+        info!("Hello from script!");
+        info!("Your message is: '{}'", test.args.message);
+
+        test
     }
 }
 
 impl Script for Test {
 
     fn frame_update(&mut self, cur_object: &mut SceneObject, global_transform_data: &GlobalTransformData, app_api: &mut AppApi) {
-        if !self.said_hello {
-            self.said_hello = true;
-            info!("Hello from script!");
-            info!("Your message is: '{}'", self.args.message);
+        match app_api.timing_api.get_task_status("test".into()) {
+            TaskStatus::Inactive => {
+                app_api.timing_api.submit_task("test".into(), || {
+                    thread::sleep(Duration::from_millis(1000));
+                    Box::new(Result { x: 1 + 1 })
+                });
+            }
+            TaskStatus::Pending => {}
+            TaskStatus::Done(result, duration) => {
+                info!("{}, took {}ms", result.downcast::<Result>().unwrap().x, duration.as_millis());
+            }
         }
     }
 

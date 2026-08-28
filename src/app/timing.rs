@@ -3,13 +3,14 @@ use crate::app::logic::LogicItems;
 use log::info;
 use rayon::{ThreadPool, ThreadPoolBuilder, current_num_threads};
 use std::any::Any;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{Display, Formatter};
-use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 use vulkano::sync::GpuFuture;
 use vulkano::sync::future::FenceSignalFuture;
+use crate::app::timing::TaskStatus::{Done, Inactive, Pending};
 
 type GpuFence = FenceSignalFuture<Box<dyn GpuFuture + Send>>;
 type Task = Box<dyn FnOnce() -> TaskResult + Send>;
@@ -30,20 +31,26 @@ pub struct TimingItems {
     frame_start_moments: VecDeque<Instant>,
 }
 
+pub enum TaskStatus {
+    Inactive,
+    Pending,
+    Done(TaskResult, Duration)
+}
+
 pub struct AsyncOnMain {
     gpu_start_send: Sender<(GpuFence, Instant)>,
     gpu_end_recv: Receiver<Duration>,
-    logic_start_send: Sender<(String, Task)>,
-    logic_end_recv: Receiver<(String, TaskResult)>,
+
+    threadpool: ThreadPool,
+
+    task_result_send: Sender<(String, TaskResult, Duration)>,
+    task_result_recv: Receiver<(String, TaskResult, Duration)>,
+    task_results: BTreeMap<String, Option<(TaskResult, Duration)>>,
 }
 
 struct AsyncOnHelper {
-    threadpool: ThreadPool,
-
     gpu_start_recv: Receiver<(GpuFence, Instant)>,
     gpu_end_send: Sender<Duration>,
-    logic_start_recv: Receiver<(String, Task)>,
-    logic_end_send: Sender<(String, TaskResult)>,
 
     gpu_fence: Option<GpuFence>,
     gpu_start: Option<Instant>,
@@ -52,6 +59,7 @@ struct AsyncOnHelper {
 pub struct TimingApi<'api> {
     pub frame_duration: f32,
     pub min_frame_duration: &'api mut Duration,
+    async_on_main: &'api mut AsyncOnMain,
 }
 
 pub struct FrameComponentDurations {
@@ -62,14 +70,7 @@ pub struct FrameComponentDurations {
     pub gpu_prep_duration: Option<Duration>,
 }
 
-enum AsynchronousTask {
-    CpuLogic,
-    GpuRender,
-}
-
 impl TimingItems {
-
-
 
     pub fn new(config: &Config) -> Self {
         let now = Instant::now();
@@ -80,27 +81,25 @@ impl TimingItems {
         frame_start_moments.push_back(now);
 
         let threadpool = ThreadPoolBuilder::new()
-            .num_threads(current_num_threads() - 2)
+            .num_threads(current_num_threads() - 1)
             .build().unwrap();
 
-        let (gpu_start_send, gpu_start_recv) = channel::<(GpuFence, Instant)>();
-        let (gpu_end_send, gpu_end_recv) = channel::<Duration>();
-        let (logic_start_send, logic_start_recv) = channel::<(String, Task)>();
-        let (logic_end_send, logic_end_recv) = channel::<(String, TaskResult)>();
+        let (gpu_start_send, gpu_start_recv) = channel();
+        let (gpu_end_send, gpu_end_recv) = channel();
+        let (task_result_send, task_result_recv) = channel();
 
         let async_on_main = AsyncOnMain {
             gpu_start_send,
             gpu_end_recv,
-            logic_start_send,
-            logic_end_recv
+            threadpool,
+            task_result_send,
+            task_result_recv,
+            task_results: BTreeMap::new(),
         };
 
         let mut async_helper = AsyncOnHelper {
-            threadpool,
             gpu_start_recv,
             gpu_end_send,
-            logic_start_recv,
-            logic_end_send,
             gpu_fence: None,
             gpu_start: None,
         };
@@ -109,7 +108,7 @@ impl TimingItems {
             .name("async_helper".into())
             .spawn(move || {
                 loop {
-                    async_helper.check();
+                    async_helper.check_gpu();
                     thread::sleep(Duration::from_micros(50));
                 }
             }).unwrap();
@@ -140,7 +139,7 @@ impl TimingItems {
         let now = Instant::now();
         let duration_since_last_start = now.duration_since(*frame_start_moments.back().unwrap());
 
-        if let Ok(duration) = self.async_on_main.try_recv_gpu_end() {
+        if let Some(duration) = self.async_on_main.try_recv_gpu_end() {
             frame_component_durations.render_gpu_duration = Some(duration);
         }
 
@@ -172,16 +171,47 @@ impl AsyncOnMain {
         self.gpu_start_send.send((fence, Instant::now())).unwrap();
     }
 
-    pub fn try_recv_gpu_end(&self) -> Result<Duration, TryRecvError> {
-        self.gpu_end_recv.try_recv()
+    fn try_recv_gpu_end(&self) -> Option<Duration> {
+        self.gpu_end_recv.try_recv().map_or(None, |x| { Some(x) })
     }
 
+    fn submit_task(&mut self, name: String, task: impl FnOnce() -> TaskResult + Send + 'static) {
+        let name_ = name.clone();
+        let task_result_send = self.task_result_send.clone();
 
+        self.threadpool.spawn(move || {
+            let start = Instant::now();
+            let result = task();
+            let duration = start.elapsed();
+            task_result_send.send((name_, result, duration)).unwrap();
+        });
+
+        self.task_results.insert(name, None);
+    }
+
+    fn receive_task_results(&mut self) {
+        for (name, result, duration) in self.task_result_recv.try_iter() {
+            self.task_results.insert(name, Some((result, duration)));
+        }
+    }
+
+    fn get_task_status(&mut self, name: String) -> TaskStatus {
+        if let Some(opt_result) = self.task_results.get(&name) {
+            if opt_result.is_some() {
+                let result = self.task_results.remove(&name).unwrap().unwrap();
+                Done(result.0, result.1)
+            } else {
+                Pending
+            }
+        } else {
+            Inactive
+        }
+    }
 }
 
 impl AsyncOnHelper {
 
-    fn check(&mut self) {
+    fn check_gpu(&mut self) {
         if let Ok((gpu_fence, gpu_start)) = self.gpu_start_recv.try_recv() {
             self.gpu_fence = Some(gpu_fence);
             self.gpu_start = Some(gpu_start);
@@ -190,7 +220,7 @@ impl AsyncOnHelper {
             let gpu_fence_ref = self.gpu_fence.as_mut().unwrap();
 
             if gpu_fence_ref.is_signaled().unwrap() {
-                let duration = Instant::now().duration_since(self.gpu_start.unwrap());
+                let duration = self.gpu_start.unwrap().elapsed();
                 gpu_fence_ref.cleanup_finished();
 
                 self.gpu_end_send.send(duration).unwrap();
@@ -198,8 +228,17 @@ impl AsyncOnHelper {
                 self.gpu_start = None;
             }
         }
+    }
+}
 
+impl TimingApi<'_> {
 
+    pub fn submit_task(&mut self, name: &str, task: impl FnOnce() -> TaskResult + Send + 'static) {
+        self.async_on_main.submit_task(name.into(), task);
+    }
+
+    pub fn get_task_status(&mut self, name: &str) -> TaskStatus {
+        self.async_on_main.get_task_status(name.into())
     }
 }
 
@@ -238,9 +277,12 @@ impl Display for FrameComponentDurations {
 impl TimingApi<'_> {
     
     pub fn new(timing_items: &'_ mut TimingItems) -> TimingApi<'_> {
+        timing_items.async_on_main.receive_task_results();
+
         TimingApi {
             frame_duration: timing_items.get_frame_duration(),
-            min_frame_duration: &mut timing_items.min_frame_duration
+            min_frame_duration: &mut timing_items.min_frame_duration,
+            async_on_main: &mut timing_items.async_on_main,
         }
     }
 }
