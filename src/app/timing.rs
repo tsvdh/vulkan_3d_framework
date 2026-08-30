@@ -5,15 +5,16 @@ use rayon::{ThreadPool, ThreadPoolBuilder, current_num_threads};
 use std::any::Any;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::{Display, Formatter};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 use vulkano::sync::GpuFuture;
 use vulkano::sync::future::FenceSignalFuture;
 use crate::app::timing::TaskStatus::{Done, Inactive, Pending};
+use crate::app::util::ProgressTracker;
 
 type GpuFence = FenceSignalFuture<Box<dyn GpuFuture + Send>>;
-type Task = Box<dyn FnOnce() -> TaskResult + Send>;
 type TaskResult = Box<dyn Any + Send>;
 
 pub struct TimingItems {
@@ -33,7 +34,7 @@ pub struct TimingItems {
 
 pub enum TaskStatus {
     Inactive,
-    Pending,
+    Pending(Arc<ProgressTracker>),
     Done(TaskResult, Duration)
 }
 
@@ -45,7 +46,7 @@ pub struct AsyncOnMain {
 
     task_result_send: Sender<(String, TaskResult, Duration)>,
     task_result_recv: Receiver<(String, TaskResult, Duration)>,
-    task_results: BTreeMap<String, Option<(TaskResult, Duration)>>,
+    task_results: BTreeMap<String, TaskStatus>,
 }
 
 struct AsyncOnHelper {
@@ -175,33 +176,42 @@ impl AsyncOnMain {
         self.gpu_end_recv.try_recv().map_or(None, |x| { Some(x) })
     }
 
-    fn submit_task(&mut self, name: String, task: impl FnOnce() -> TaskResult + Send + 'static) {
+    fn submit_task(&mut self, name: String,
+                   task: impl FnOnce() -> TaskResult + Send + 'static) {
+        self.submit_progress_task(name, 1, |_| { task() })
+    }
+
+    fn submit_progress_task(&mut self, name: String, total_work: u64,
+                            task: impl FnOnce(Arc<ProgressTracker>) -> TaskResult + Send + 'static)
+    {
         let name_ = name.clone();
-        let task_result_send = self.task_result_send.clone();
+        let progress_tracker = Arc::new(ProgressTracker::new(total_work));
+
+        let progress_tracker_clone = progress_tracker.clone();
+        let task_result_send_clone = self.task_result_send.clone();
 
         self.threadpool.spawn(move || {
             let start = Instant::now();
-            let result = task();
+            let result = task(progress_tracker_clone);
             let duration = start.elapsed();
-            task_result_send.send((name_, result, duration)).unwrap();
+            task_result_send_clone.send((name_, result, duration)).unwrap();
         });
 
-        self.task_results.insert(name, None);
+        self.task_results.insert(name, Pending(progress_tracker.clone()));
     }
 
     fn receive_task_results(&mut self) {
         for (name, result, duration) in self.task_result_recv.try_iter() {
-            self.task_results.insert(name, Some((result, duration)));
+            self.task_results.insert(name, Done(result, duration));
         }
     }
 
     fn get_task_status(&mut self, name: String) -> TaskStatus {
         if let Some(opt_result) = self.task_results.get(&name) {
-            if opt_result.is_some() {
-                let result = self.task_results.remove(&name).unwrap().unwrap();
-                Done(result.0, result.1)
-            } else {
-                Pending
+            match opt_result {
+                Inactive => { panic!("Not possible: never inserted into map") }
+                Pending(progress_tracker) => { Pending(progress_tracker.clone()) }
+                Done(_, _) => { self.task_results.remove(&name).unwrap() }
             }
         } else {
             Inactive
@@ -233,8 +243,16 @@ impl AsyncOnHelper {
 
 impl TimingApi<'_> {
 
-    pub fn submit_task(&mut self, name: &str, task: impl FnOnce() -> TaskResult + Send + 'static) {
-        self.async_on_main.submit_task(name.into(), task);
+    pub fn submit_task(&mut self, name: &str, 
+                       task: impl FnOnce() -> TaskResult + Send + 'static) 
+    {
+        self.async_on_main.submit_task(name.into(), task)
+    }
+    
+    pub fn submit_progress_task(&mut self, name: &str, total_work: u64,
+                                task: impl FnOnce(Arc<ProgressTracker>) -> TaskResult + Send + 'static)
+    {
+        self.async_on_main.submit_progress_task(name.into(), total_work, task);
     }
 
     pub fn get_task_status(&mut self, name: &str) -> TaskStatus {

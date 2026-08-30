@@ -1,6 +1,6 @@
 use std::thread;
 use std::time::Duration;
-use egui::Ui;
+use egui::{ProgressBar, Ui};
 use glam::{Mat4, Vec3};
 use crate::app::AppApi;
 use crate::scripts::{convert_args, Script};
@@ -19,16 +19,16 @@ struct Args {
 
 pub struct Test {
     args: Args,
-}
-
-struct Result {
-    x: u32,
+    counter: u32,
+    progress: f32,
 }
 
 impl Test {
     pub fn new(args: serde_json::Value) -> Self {
         let test = Test {
             args: convert_args(args),
+            counter: 0,
+            progress: 0.0,
         };
 
         info!("Hello from script!");
@@ -41,17 +41,38 @@ impl Test {
 impl Script for Test {
 
     fn frame_update(&mut self, cur_object: &mut SceneObject, global_transform_data: &GlobalTransformData, app_api: &mut AppApi) {
-        match app_api.timing_api.get_task_status("test".into()) {
+        match app_api.timing_api.get_task_status("test1")
+        {
             TaskStatus::Inactive => {
-                app_api.timing_api.submit_task("test".into(), || {
-                    thread::sleep(Duration::from_millis(1000));
-                    Box::new(Result { x: 1 + 1 })
+                let counter = self.counter;
+
+                app_api.timing_api.submit_task("test1", move || {
+                    thread::sleep(Duration::from_secs((counter + 1) as u64));
+                    Box::new(counter + 1 )
                 });
             }
-            TaskStatus::Pending => {}
             TaskStatus::Done(result, duration) => {
-                info!("{}, took {}ms", result.downcast::<Result>().unwrap().x, duration.as_millis());
+                self.counter = *result.downcast::<u32>().unwrap();
+                info!("{}, took {}ms", self.counter, duration.as_millis());
             }
+            _ => {}
+        }
+
+        match app_api.timing_api.get_task_status("test2") {
+            TaskStatus::Inactive => {
+
+                app_api.timing_api.submit_progress_task("test2", 100, |progress| {
+                    for _ in 0..100 {
+                        thread::sleep(Duration::from_millis(100));
+                        progress.increment_work_done();
+                    }
+                    Box::new(())
+                });
+            }
+            TaskStatus::Pending(progress) => {
+                self.progress = progress.get_progress().2;
+            }
+            TaskStatus::Done(result, duration) => {}
         }
     }
 
@@ -68,6 +89,7 @@ impl Script for Test {
 
 impl ControlUi for Test {
     fn control_ui(&mut self, ui: &mut Ui, scene_api: &mut SceneApi) {
-        ui.label("-");
+        ui.add(ProgressBar::new(self.progress)
+            .show_percentage());
     }
 }

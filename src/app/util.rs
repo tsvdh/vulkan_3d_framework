@@ -9,6 +9,7 @@ use std::io::BufReader;
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use vulkano::VulkanLibrary;
 use vulkano::buffer::allocator::{SubbufferAllocator, SubbufferAllocatorCreateInfo};
 use vulkano::buffer::{Buffer, BufferCreateInfo, BufferUsage, Subbuffer};
@@ -416,5 +417,37 @@ impl GlobalTransformData {
             right: model_matrix.transform_vector3(Vec3::X),
             up: model_matrix.transform_vector3(Vec3::Y)
         }
+    }
+}
+
+pub struct ProgressTracker {
+    total_work: u64,
+    work_done: AtomicU64,
+}
+
+impl ProgressTracker {
+
+    pub fn new(total_work: u64) -> Self {
+        ProgressTracker {
+            total_work,
+            work_done: AtomicU64::new(0),
+        }
+    }
+
+    pub fn get_total_work(&self) -> u64 {
+        self.total_work
+    }
+
+    pub fn get_progress(&self) -> (u64, u64, f32) {
+        let work_done = self.work_done.load(Ordering::Relaxed);
+        (work_done, self.total_work, work_done as f32 / self.total_work as f32)
+    }
+
+    pub fn increment_work_done(&self) {
+        self.work_done.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn add_to_work_done(&self, amount: u64) {
+        self.work_done.fetch_add(amount, Ordering::Relaxed);
     }
 }
