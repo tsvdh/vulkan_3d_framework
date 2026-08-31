@@ -1,16 +1,16 @@
-use std::thread;
-use std::time::Duration;
-use egui::{ProgressBar, Ui};
-use glam::{Mat4, Vec3};
 use crate::app::AppApi;
-use crate::scripts::{convert_args, Script};
-use log::info;
-use serde::Deserialize;
 use crate::app::scene::{SceneApi, SceneObject};
 use crate::app::shader_modules::InstanceData;
-use crate::app::timing::TaskStatus;
+use crate::app::timing::{TaskStatus, task_helper};
 use crate::app::ui::ControlUi;
 use crate::app::util::GlobalTransformData;
+use crate::scripts::{Script, convert_args};
+use egui::{ProgressBar, Ui};
+use glam::{Mat4, Vec3};
+use log::info;
+use serde::Deserialize;
+use std::thread;
+use std::time::Duration;
 
 #[derive(Deserialize, Default)]
 struct Args {
@@ -41,38 +41,39 @@ impl Test {
 impl Script for Test {
 
     fn frame_update(&mut self, cur_object: &mut SceneObject, global_transform_data: &GlobalTransformData, app_api: &mut AppApi) {
-        match app_api.timing_api.get_task_status("test1")
+        let mut test1_helper = task_helper("test1");
+        match test1_helper.get_task_status(app_api)
         {
             TaskStatus::Inactive => {
                 let counter = self.counter;
 
-                app_api.timing_api.submit_task("test1", move || {
+                test1_helper.submit_task(app_api, move || {
                     thread::sleep(Duration::from_secs((counter + 1) as u64));
-                    Box::new(counter + 1 )
+                    counter + 1
                 });
             }
             TaskStatus::Done(result, duration) => {
-                self.counter = *result.downcast::<u32>().unwrap();
+                self.counter = result;
                 info!("{}, took {}ms", self.counter, duration.as_millis());
             }
             _ => {}
         }
 
-        match app_api.timing_api.get_task_status("test2") {
+        let mut test2_helper = task_helper("test2");
+        match test2_helper.get_task_status(app_api)
+        {
             TaskStatus::Inactive => {
-
-                app_api.timing_api.submit_progress_task("test2", 100, |progress| {
+                test2_helper.submit_progress_task(app_api, 100, |progress| {
                     for _ in 0..100 {
                         thread::sleep(Duration::from_millis(100));
                         progress.increment_work_done();
                     }
-                    Box::new(())
                 });
             }
             TaskStatus::Pending(progress) => {
                 self.progress = progress.get_progress().2;
             }
-            TaskStatus::Done(result, duration) => {}
+            TaskStatus::Done(_, _) => {}
         }
     }
 
