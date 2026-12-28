@@ -1,16 +1,16 @@
 {
-  "name": "default",
-  "ambient": {
-    "color": [255, 255, 255],
-    "coefficient": 0.13
-  },
-  "diffuse": {
-    "color": [255, 255, 255],
-    "coefficient": 0.41
-  },
-  "specular": {
-    "color": [255, 255, 255],
-    "coefficient": 1.0
-  },
-  "shininess": 64
+    "name": "default",
+    "ambient": {
+        "color": [255, 255, 255],
+        "coefficient": 0.13
+    },
+    "diffuse": {
+        "color": [255, 255, 255],
+        "coefficient": 0.41
+    },
+    "specular": {
+        "color": [255, 255, 255],
+        "coefficient": 1.0
+    },
+    "shininess": 64
 }
