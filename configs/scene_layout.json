@@ -75,7 +75,13 @@
         {
             "name": "coors system",
             "mesh_path": "coors_system_test.obj",
-            "material_path": "orange.json"
+            "material_path": "orange.json",
+            "script": {
+                "name": "async_test",
+                "args": {
+                    "message": "Hello from message!"
+                }
+            }
         },
         {
             "name": "bunny2",
@@ -85,10 +91,7 @@
             "mesh_path": "bunny_face_normals.obj",
             "material_path": "orange.json",
             "script": {
-                "name": "test",
-                "args": {
-                    "message": "Hello again!"
-                }
+                "name": "instance_test"
             }
         }
     ]

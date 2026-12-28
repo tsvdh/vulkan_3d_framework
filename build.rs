@@ -9,7 +9,6 @@ fn main() {
 
     let mut scope = Scope::new();
 
-
     let mut block = Block::new("match name");
     fs::read_dir("src/scripts").unwrap()
         .map(|dir| dir.unwrap())

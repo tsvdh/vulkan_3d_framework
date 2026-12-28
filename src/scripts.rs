@@ -1,6 +1,7 @@
 pub mod camera_control;
 pub mod rotate;
-pub mod test;
+pub mod instance_test;
+pub mod async_test;
 
 use crate::app::AppApi;
 use crate::app::scene::{SceneObject};
