@@ -29,7 +29,7 @@ pub mod vs_mod_render {
 }
 
 pub mod fs_mod_render {
-    use crate::app::ui::{vec3_drag_values_int_range, ControlUi};
+    use crate::app::ui::{vec3_drag_values_int_range, ControlUi, DragValuesType};
     use egui::{DragValue, Ui};
     use serde::Deserialize;
     use crate::app::scene::SceneApi;
@@ -44,7 +44,7 @@ pub mod fs_mod_render {
     impl ControlUi for PhongComponent {
         fn control_ui(&mut self, ui: &mut Ui, _scene_api: &mut SceneApi) {
             ui.horizontal(|ui| {
-                vec3_drag_values_int_range(ui, &mut self.color, 1.0, 0, 255);
+                vec3_drag_values_int_range(ui, &mut self.color, DragValuesType::RGB, 1.0, 0, 255);
                 ui.add_space(10.0);
                 ui.label("coef.: ");
                 ui.add(DragValue::new(&mut self.coefficient).speed(0.01).range(0..=1));

@@ -216,22 +216,45 @@ impl GuiItems {
     }
 }
 
-pub fn vec3_drag_values_float_range(ui: &mut Ui, vec3: &mut [f32; 3], speed: f32, min: f32, max: f32)
-{
+pub enum DragValuesType {
+    XYZ,
+    RGB
+}
+
+pub fn vec3_drag_values_float_range(
+    ui: &mut Ui,
+    vec3: &mut [f32; 3],
+    value_type: DragValuesType,
+    speed: f32, min: f32, max: f32
+) {
+    let labels: Vec<char> = match value_type {
+        DragValuesType::XYZ => "xyz".chars().collect(),
+        DragValuesType::RGB => "rbg".chars().collect()
+    };
     ui.horizontal(|ui| {
-        ui.label("x: ");
+        ui.label(format!("{}: ", labels[0]));
         ui.add(DragValue::new(&mut vec3[0]).speed(speed).range(min..=max));
-        ui.label("y: ");
+        ui.label(format!("{}: ", labels[1]));
         ui.add(DragValue::new(&mut vec3[1]).speed(speed).range(min..=max));
-        ui.label("z: ");
+        ui.label(format!("{}: ", labels[2]));
         ui.add(DragValue::new(&mut vec3[2]).speed(speed).range(min..=max));
     });
 }
-pub fn vec3_drag_values_int_range(ui: &mut Ui, vec3: &mut [f32; 3], speed: f32, min: i32, max: i32) {
-    vec3_drag_values_float_range(ui, vec3, speed, min as f32, max as f32);
+pub fn vec3_drag_values_int_range(
+    ui: &mut Ui,
+    vec3: &mut [f32; 3],
+    value_type: DragValuesType,
+    speed: f32, min: i32, max: i32
+) {
+    vec3_drag_values_float_range(ui, vec3, value_type, speed, min as f32, max as f32);
 }
-pub fn vec3_drag_values(ui: &mut Ui, vec3: &mut [f32; 3], speed: f32) {
-    vec3_drag_values_int_range(ui, vec3, speed, i32::MIN, i32::MAX);
+pub fn vec3_drag_values(
+    ui: &mut Ui,
+    vec3: &mut [f32; 3],
+    value_type: DragValuesType,
+    speed: f32
+) {
+    vec3_drag_values_int_range(ui, vec3, value_type, speed, i32::MIN, i32::MAX);
 }
 
 pub trait ControlUi {
@@ -274,7 +297,7 @@ impl ControlUi for SceneObject {
         });
 
         ui.label("Translation");
-        vec3_drag_values(ui, self.transform.translation.as_mut(), 0.1);
+        vec3_drag_values(ui, self.transform.translation.as_mut(), DragValuesType::XYZ, 0.1);
 
         let mut rotation_euler: [f32; 3] = self.transform.rotation.to_euler(EulerRot::XYZ).into();
         for i in 0..3 {
@@ -282,7 +305,7 @@ impl ControlUi for SceneObject {
         }
         ui.add_space(8.0);
         ui.label("Rotation");
-        vec3_drag_values(ui, &mut rotation_euler, 1.0);
+        vec3_drag_values(ui, &mut rotation_euler, DragValuesType::XYZ, 1.0);
         self.transform.rotation = Quat::from_euler(EulerRot::XYZ,
                                                    rad_from_deg(rotation_euler[0]),
                                                    rad_from_deg(rotation_euler[1]),
@@ -290,7 +313,7 @@ impl ControlUi for SceneObject {
 
         ui.add_space(8.0);
         ui.label("Scale");
-        vec3_drag_values(ui, self.transform.scale.as_mut(), 0.02);
+        vec3_drag_values(ui, self.transform.scale.as_mut(), DragValuesType::XYZ,0.02);
 
         fn attribute_control_ui(name: &str, opt_attribute: Option<&mut impl ControlUi>, ui: &mut Ui, scene_api: &mut SceneApi) {
             if let Some(attribute) = opt_attribute {
