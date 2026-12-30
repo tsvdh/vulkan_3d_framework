@@ -238,11 +238,13 @@ pub trait ControlUi {
     fn control_ui(&mut self, ui: &mut Ui, scene_api: &mut SceneApi);
 }
 impl ControlUi for Light {
-    fn control_ui(&mut self, ui: &mut Ui, _scene_api: &mut SceneApi) {
-        ui.label("Type");
+    fn control_ui(&mut self, ui: &mut Ui, scene_api: &mut SceneApi) {
+        ui.label(format!("Type: {self}"));
         match self {
-            Light::Point { .. } => { ui.label("Point"); }
-            Light::Directional { .. } => { ui.label("Directional"); }
+            Light::Point { .. } => {}
+            Light::Directional { emitted } => {
+                emitted.control_ui(ui, scene_api)
+            }
         }
     }
 }

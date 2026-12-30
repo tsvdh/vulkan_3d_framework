@@ -32,31 +32,31 @@ impl AsyncTest {
 
         info!("Hello from script!");
         info!("Your message is: '{}'", async_test.args.message);
-        
+
         async_test
     }
 }
 
 impl Script for AsyncTest {
-    
-    fn frame_update(&mut self, cur_object: &mut SceneObject, global_transform_data: &GlobalTransformData, app_api: &mut AppApi) {
-        let mut test1_helper = task_helper("test1");
-        match test1_helper.get_task_status(app_api)
-        {
-            TaskStatus::Inactive => {
-                let counter = self.counter;
 
-                test1_helper.submit_task(app_api, move || {
-                    thread::sleep(Duration::from_secs((counter + 1) as u64));
-                    counter + 1
-                });
-            }
-            TaskStatus::Done(result, duration) => {
-                self.counter = result;
-                info!("{}, took {}ms", self.counter, duration.as_millis());
-            }
-            _ => {}
-        }
+    fn frame_update(&mut self, cur_object: &mut SceneObject, global_transform_data: &GlobalTransformData, app_api: &mut AppApi) {
+        // let mut test1_helper = task_helper("test1");
+        // match test1_helper.get_task_status(app_api)
+        // {
+        //     TaskStatus::Inactive => {
+        //         let counter = self.counter;
+        //
+        //         test1_helper.submit_task(app_api, move || {
+        //             thread::sleep(Duration::from_secs((counter + 1) as u64));
+        //             counter + 1
+        //         });
+        //     }
+        //     TaskStatus::Done(result, duration) => {
+        //         self.counter = result;
+        //         info!("{}, took {}ms", self.counter, duration.as_millis());
+        //     }
+        //     _ => {}
+        // }
 
         let mut test2_helper = task_helper("test2");
         match test2_helper.get_task_status(app_api)

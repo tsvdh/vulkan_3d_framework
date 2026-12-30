@@ -1,9 +1,9 @@
 use crate::app::shader_modules::InstanceData;
-use crate::app::shader_modules::fs_mod_render::{PhongMaterial, RenderFragmentData};
+use crate::app::shader_modules::fs_mod_render::{PhongComponent, PhongMaterial, RenderFragmentData};
 use crate::app::shader_modules::vs_mod_render::RenderVertexData;
 use crate::app::shader_modules::vs_mod_shadow::ShadowVertexData;
 use crate::app::util::{CommonItems, MeshHolder, ObjectHolder, rad_from_deg};
-use crate::scripts::{get_script, Script};
+use crate::scripts::{Script, get_script};
 use glam::{Mat4, Quat, Vec3};
 use serde::Deserialize;
 use std::env;
@@ -46,14 +46,13 @@ pub struct Camera {
     pub fov: f32,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, strum::Display)]
 #[serde(tag = "type")]
 pub enum Light {
     Point {
-        active: bool,
     },
     Directional {
-        active: bool,
+        emitted: PhongComponent,
     },
 }
 
@@ -220,15 +219,11 @@ impl SceneItems {
         for (_, scene_object) in self.scene_objects.get_iter() {
             if let Some(light) = scene_object.light.as_ref() {
                 match light {
-                    Light::Point { active } => {
-                        if *active {
-                            return scene_object
-                        }
+                    Light::Point {  } => {
+                        return scene_object
                     }
-                    Light::Directional { active } => {
-                        if *active {
-                            return scene_object
-                        }
+                    Light::Directional { .. } => {
+                        return scene_object
                     }
                 }
             }
@@ -239,15 +234,11 @@ impl SceneItems {
         for (_, scene_object) in self.scene_objects.get_iter_mut() {
             if let Some(light) = scene_object.light.as_ref() {
                 match light {
-                    Light::Point { active } => {
-                        if *active {
-                            return scene_object
-                        }
+                    Light::Point {  } => {
+                        return scene_object
                     }
-                    Light::Directional { active } => {
-                        if *active {
-                            return scene_object
-                        }
+                    Light::Directional { .. } => {
+                        return scene_object
                     }
                 }
             }

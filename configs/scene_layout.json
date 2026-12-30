@@ -20,7 +20,10 @@
             },
             "light": {
                 "type": "Directional",
-                "active": true
+                "emitted": {
+                    "color": [255, 255, 255],
+                    "coefficient": 1.0
+                }
             }
         },
         {
