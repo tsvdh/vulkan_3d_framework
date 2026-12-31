@@ -16,9 +16,15 @@ struct PhongMaterial {
 
 // --- Lights ---
 
-struct DirectionalLight {
+//struct DirectionalLight {
+//     PhongComponent emitted;
+//     vec3 direction;
+//};
+
+struct PointLight {
      PhongComponent emitted;
-     vec3 direction;
+     vec3 position;
+     float power;
 };
 
 // --- Input and output ---
@@ -31,7 +37,7 @@ layout(location = 0) out vec4 f_color;
 
 layout(set = 0, binding = 1) uniform RenderFragmentData {
      PhongMaterial material;
-     DirectionalLight light;
+     PointLight light;
      vec3 camera_pos;
 } uniforms;
 
@@ -55,6 +61,11 @@ const float SHADOW_MIN = 0.2;
 
 vec3 get_color_from_component(PhongComponent comp) {
      return comp.color / 255 * comp.coefficient;
+}
+
+float get_point_light_power(PointLight light, vec3 position) {
+     float dist = length(light.position - position);
+     return light.power / pow(dist + 1, 2);
 }
 
 float get_shadow(vec4 f_position_light_space, vec3 light_dir) {
@@ -87,8 +98,8 @@ float get_shadow(vec4 f_position_light_space, vec3 light_dir) {
 void main() {
 //      f_color = vec4((f_normal + 1) / 2, 1.0);
 
-     float a = uniforms.camera_pos.x;
-     float b = texture(shadow_map, vec2(0, 0)).x;
+//     float a = uniforms.camera_pos.x;
+//     float b = texture(shadow_map, vec2(0, 0)).x;
 
 //     vec3 proj_coords = f_position_light.xyz / f_position_light.w;
 //     float point_depth = proj_coords.z;
@@ -97,7 +108,7 @@ void main() {
 //     float point_depth = proj_coords.z;
 //     f_color = vec4(vec3(point_depth), 1.0);
 
-     vec3 light_dir = normalize(-uniforms.light.direction);
+     vec3 light_dir = normalize(uniforms.light.position - f_position);
      vec3 camera_dir = normalize(uniforms.camera_pos - f_position);
 
      float diffuse_power = max(dot(f_normal, light_dir), 0);
@@ -121,14 +132,18 @@ void main() {
      diffuse *= light_emitted;
      specular *= light_emitted;
 
-     float diffuse_shadow = get_shadow(f_position_light_space, light_dir);
+     float light_power = get_point_light_power(uniforms.light, f_position);
+
+     get_shadow(vec4(0.0), vec3(0.0));
+
+     float diffuse_shadow = 1; // get_shadow(f_position_light_space, light_dir);
      // convert from [SHADOW_MIN <-> 1.0] to [0.0 <-> 1.0]
-     float specular_shadow = (diffuse_shadow - SHADOW_MIN) / (1 - SHADOW_MIN);
+     float specular_shadow = 1; // (diffuse_shadow - SHADOW_MIN) / (1 - SHADOW_MIN);
 
      f_color = vec4(
-          ambient
-          + diffuse * diffuse_power * diffuse_shadow
-          + specular * specular_power * specular_shadow,
+          ambient * 0.0
+          + diffuse * diffuse_power * light_power * diffuse_shadow
+          + specular * specular_power * light_power * specular_shadow,
           1.0
      );
 }

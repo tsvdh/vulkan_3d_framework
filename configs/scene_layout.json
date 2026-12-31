@@ -16,14 +16,15 @@
         {
             "name": "Light",
             "transform": {
-                "rotation": [60, 0, 0]
+                "translation": [0, -0.5, 0]
             },
             "light": {
-                "type": "Directional",
+                "type": "Point",
                 "emitted": {
                     "color": [255, 255, 255],
                     "coefficient": 1.0
-                }
+                },
+                "power": 1
             }
         },
         {

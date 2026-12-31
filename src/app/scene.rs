@@ -50,6 +50,8 @@ pub struct Camera {
 #[serde(tag = "type")]
 pub enum Light {
     Point {
+        emitted: PhongComponent,
+        power: f32,
     },
     Directional {
         emitted: PhongComponent,
@@ -219,7 +221,7 @@ impl SceneItems {
         for (_, scene_object) in self.scene_objects.get_iter() {
             if let Some(light) = scene_object.light.as_ref() {
                 match light {
-                    Light::Point {  } => {
+                    Light::Point { .. } => {
                         return scene_object
                     }
                     Light::Directional { .. } => {
@@ -234,7 +236,7 @@ impl SceneItems {
         for (_, scene_object) in self.scene_objects.get_iter_mut() {
             if let Some(light) = scene_object.light.as_ref() {
                 match light {
-                    Light::Point {  } => {
+                    Light::Point { .. } => {
                         return scene_object
                     }
                     Light::Directional { .. } => {

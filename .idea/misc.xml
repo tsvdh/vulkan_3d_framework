@@ -3,4 +3,5 @@
   <component name="Black">
     <option name="sdkName" value="Python 3.14 (vulkan_playground)" />
   </component>
+  <component name="ProjectRootManager" version="2" project-jdk-name="Python 3.14 (vulkan_3d_framework)" project-jdk-type="Python SDK" />
 </project>

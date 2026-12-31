@@ -1,7 +1,7 @@
 use crate::app::AppApi;
 use crate::app::rendering::RenderItems;
 use crate::app::scene::{Light, SceneItems, SceneObject};
-use crate::app::shader_modules::fs_mod_render::{DirectionalLight, RenderFragmentData};
+use crate::app::shader_modules::fs_mod_render::{PointLight, RenderFragmentData};
 use crate::app::shader_modules::vs_mod_render::RenderVertexData;
 use crate::app::shader_modules::vs_mod_shadow::ShadowVertexData;
 use crate::app::timing::TimingItems;
@@ -118,19 +118,24 @@ fn set_uniforms(scene_items: &mut SceneItems, render_items: &RenderItems,
     let model_light_matrix = model_matrices.get(&light_id).unwrap();
     let model_camera_matrix = model_matrices.get(&camera_id).unwrap();
 
-    let view_proj_light_matrix = make_proj_light_matrix(scene_items) * model_light_matrix.inverse();
+    let view_proj_light_matrix = Mat4::IDENTITY; //make_proj_light_matrix(scene_items) * model_light_matrix.inverse();
     let view_proj_camera_matrix = make_proj_camera_matrix(scene_items, render_items) * model_camera_matrix.inverse();
 
     let light = match scene_items.get_light().light.as_ref().unwrap() {
-        Light::Point { .. } => {
-            panic!("Point light not supported yet")
-        }
-        Light::Directional { emitted: color } => {
-            DirectionalLight {
-                emitted: *color,
-                direction: (model_light_matrix.inverse().transpose() * Vec4::new(0.0, 0.0, 1.0, 1.0)).xyz().to_array().into(),
+        Light::Point { emitted, power } => {
+            PointLight {
+                emitted: *emitted,
+                position: (model_light_matrix * Vec4::new(0.0, 0.0, 0.0, 1.0)).xyz().into(),
+                power: *power,
             }
         }
+        Light::Directional { .. } => panic!("Directional light temporarily not supported")
+        // Light::Directional { emitted: color } => {
+        //     DirectionalLight {
+        //         emitted: *emitted,
+        //         direction: (model_light_matrix.inverse().transpose() * Vec4::new(0.0, 0.0, 1.0, 1.0)).xyz().into(),
+        //     }
+        // }
     };
 
     for (_, cur_scene_object) in scene_items.scene_objects.get_iter_mut()

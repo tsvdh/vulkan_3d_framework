@@ -263,8 +263,18 @@ pub trait ControlUi {
 impl ControlUi for Light {
     fn control_ui(&mut self, ui: &mut Ui, scene_api: &mut SceneApi) {
         ui.label(format!("Type: {self}"));
+        ui.add_space(8.0);
+
         match self {
-            Light::Point { .. } => {}
+            Light::Point { emitted, power } => {
+                emitted.control_ui(ui, scene_api);
+                ui.add_space(8.0);
+
+                ui.horizontal(|ui| {
+                    ui.label("Power: ");
+                    ui.add(DragValue::new(power).speed(0.1).range(0..=10))
+                });
+            }
             Light::Directional { emitted } => {
                 emitted.control_ui(ui, scene_api)
             }
